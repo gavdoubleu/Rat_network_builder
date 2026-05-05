@@ -39,7 +39,7 @@ log = logging.getLogger(__name__)
 
 # ── Parameters ────────────────────────────────────────────────────────────────
 
-WORLD_H5 = "world_state_medieval.h5"
+WORLD_H5 = "../../MAY2/june_zero/world_state_medieval.h5"
 OUTPUT_H5 = "rat_ode_medieval.h5"
 SEED      = 42
 

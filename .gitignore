@@ -1,4 +1,6 @@
 *.h5
+*.geodatabase
+*~
 __pycache__/
 *.pyc
 *.pyo

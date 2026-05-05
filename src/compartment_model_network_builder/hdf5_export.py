@@ -47,6 +47,7 @@ def export_hdf5(
 
     with h5py.File(output_path, "w") as f:
         meta = f.create_group("metadata")
+        meta.attrs['n_nodes'] = builder.n_nodes
         for k, v in metadata_attrs.items():
             meta.attrs[k] = v
 
