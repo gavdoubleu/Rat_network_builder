@@ -1,0 +1,9 @@
+vispy
+# PyQt5
+h5py
+numpy
+scipy
+pyproj
+Pillow
+pyyaml
+matplotlib

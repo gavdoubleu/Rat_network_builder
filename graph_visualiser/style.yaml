@@ -1,0 +1,39 @@
+map:
+  image_path: ../../Animations/animations/data/terrain_noshade_log_UTM.png
+  # WGS84 corners of the terrain image (from animate_epidemic.py CONFIG)
+  image_corners_wgs84:
+    west:  -7.05355
+    east:   1.99441
+    south: 49.74491
+    north: 56.13493
+  utm_zone: 30
+
+lod:
+  # Viewport width thresholds (km) that control LOD transitions
+  heatmap_to_nodes_km: 250   # wider than this: heatmap only
+  nodes_to_edges_km:    30   # wider than this: nodes only; narrower: nodes + edges
+  heatmap_bins: 400          # grid resolution for density image (easting × northing)
+  heatmap_gaussian_sigma: 3.0
+  heatmap_colourmap: hot
+  heatmap_alpha: 0.85
+  max_edge_nodes: 10000       # fall back to nodes-only if >N nodes in viewport at LOD2
+
+nodes:
+  hlc:
+    colour: "#4a90d9"
+    radius_px: 8
+    alpha: 0.9
+  venue:
+    colour: "#e67e22"
+    radius_px: 5
+    alpha: 0.7
+
+edges:
+  colour: "#aaaaaa"
+  width_px: 1.5
+  alpha: 0.9
+
+tooltip:
+  text_colour: "#ffffff"
+  font_size: 11
+  pixel_threshold: 20   # screen pixels; click must be within this to trigger tooltip
