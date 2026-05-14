@@ -32,6 +32,7 @@ class GraphCanvas:
         self._lod_mgr = LodManager(style_cfg)
         self._utm_ext = map_utm_extent
         self._prev_rect_key: tuple | None = None
+        self._ref_mpp: float | None = None
 
         vispy.use('pyqt5')
         e = map_utm_extent
@@ -169,6 +170,8 @@ class GraphCanvas:
         hw = cw * scale / 2
         hh = ch * scale / 2
         self._view.camera.rect = (cx - hw, cy - hh, cw * scale, ch * scale)
+        if self._ref_mpp is None:
+            self._ref_mpp = scale
 
     # ------------------------------------------------------------------
     # Viewport helpers
@@ -199,30 +202,42 @@ class GraphCanvas:
         self._venue_markers.visible = False
         self._edge_line.visible     = False
 
-    def _apply_lod1(self, x_min, x_max, y_min, y_max) -> None:
+    def _apply_lod1(self, x_min, x_max, y_min, y_max, metres_per_pixel: float) -> None:
         self._heatmap.visible   = False
         self._edge_line.visible = False
-        self._update_node_visuals(self._bbox_mask(x_min, x_max, y_min, y_max))
+        self._update_node_visuals(self._bbox_mask(x_min, x_max, y_min, y_max), metres_per_pixel)
 
-    def _apply_lod2(self, x_min, x_max, y_min, y_max) -> None:
+    def _apply_lod2(self, x_min, x_max, y_min, y_max, metres_per_pixel: float) -> None:
         self._heatmap.visible = False
         mask = self._bbox_mask(x_min, x_max, y_min, y_max)
-        self._update_node_visuals(mask)
+        self._update_node_visuals(mask, metres_per_pixel)
         self._update_edge_visual(mask)
 
     def _do_lod_update(self) -> None:
         """Update LOD from current camera state."""
         x_min, x_max, y_min, y_max, width_m = self._viewport_bounds()
+        cw, _ = self._canvas.size
+        metres_per_pixel = width_m / cw if cw > 0 else 1.0
         level, _ = self._lod_mgr.update(width_m)
         self._tooltip_mgr.hide()
         if level == 0:
             self._apply_lod0()
         elif level == 1:
-            self._apply_lod1(x_min, x_max, y_min, y_max)
+            self._apply_lod1(x_min, x_max, y_min, y_max, metres_per_pixel)
         else:
-            self._apply_lod2(x_min, x_max, y_min, y_max)
+            self._apply_lod2(x_min, x_max, y_min, y_max, metres_per_pixel)
 
-    def _update_node_visuals(self, visible_mask: np.ndarray) -> None:
+    def _zoom_scaled_radius(self, cfg: dict, metres_per_pixel: float) -> float:
+        """Scale node radius by zoom level relative to the initial view."""
+        base     = cfg['radius_px']
+        exponent = self._style['nodes'].get('zoom_exponent', 0.0)
+        if exponent == 0.0 or self._ref_mpp is None or metres_per_pixel <= 0:
+            return float(base)
+        zoom_ratio = self._ref_mpp / metres_per_pixel
+        scaled = base * (zoom_ratio ** exponent)
+        return float(np.clip(scaled, cfg.get('radius_px_min', 1), cfg.get('radius_px_max', 200)))
+
+    def _update_node_visuals(self, visible_mask: np.ndarray, metres_per_pixel: float) -> None:
         g = self._graph
         cfg_hlc   = self._style['nodes']['hlc']
         cfg_venue = self._style['nodes']['venue']
@@ -237,9 +252,10 @@ class GraphCanvas:
                 g.northings[mask].astype(np.float32),
                 np.zeros(n, dtype=np.float32),
             ])
+            radius = self._zoom_scaled_radius(cfg, metres_per_pixel)
             markers.set_data(pos=pos, symbol='disc',
                              face_color=_hex_to_rgba(cfg['colour'], cfg['alpha']),
-                             size=cfg['radius_px'], edge_width=0)
+                             size=radius, edge_width=0)
             markers.visible = True
 
         _set_markers(self._hlc_markers,   visible_mask & (g.node_type == 0), cfg_hlc)

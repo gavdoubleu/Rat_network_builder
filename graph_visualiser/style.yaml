@@ -19,13 +19,18 @@ lod:
   max_edge_nodes: 10000       # fall back to nodes-only if >N nodes in viewport at LOD2
 
 nodes:
+  zoom_exponent: 0.7   # 0 = fixed size; 1 = linear with zoom
   hlc:
     colour: "#4a90d9"
-    radius_px: 8
+    radius_px: 1
+    radius_px_min: 0.1
+    radius_px_max: 80
     alpha: 0.9
   venue:
     colour: "#e67e22"
-    radius_px: 5
+    radius_px: 0.1
+    radius_px_min: 0.1
+    radius_px_max: 50
     alpha: 0.7
 
 edges:
@@ -35,5 +40,5 @@ edges:
 
 tooltip:
   text_colour: "#ffffff"
-  font_size: 11
+  font_size: 18
   pixel_threshold: 20   # screen pixels; click must be within this to trigger tooltip
