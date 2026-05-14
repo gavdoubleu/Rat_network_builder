@@ -4,8 +4,9 @@ Build a combined HLC grid + venue metapopulation graph.
 
 Nodes
 -----
-  HLC    : 500m×500m grid cells (DominantType in whitelist) minus any
-           cell whose centroid is strictly inside an SGU scatter square.
+  HLC    : 500m×500m grid cells (DominantType not in blocklist, secondary
+           blocked coverage < HLC_RECLAMATION_THRESHOLD) minus any cell
+           whose centroid is strictly inside an SGU scatter square.
   venue  : fictitious scatter within each SGU's bounding square
            (side_m = 10*sqrt(n_venues)), half the venues selected per SGU.
 
@@ -25,7 +26,7 @@ Output
 Usage
 -----
   python build_combined_graph.py [--world WORLD_H5] [--db DB]
-                                  [--types CSV] [--out H5]
+                                  [--blocked CSV] [--out H5]
 """
 
 import argparse
@@ -37,7 +38,12 @@ import numpy as np
 import pyproj
 from scipy.spatial import ConvexHull, Delaunay, cKDTree
 
-from build_hlc_graph import load_allowed_types, load_hlc_cells
+from build_hlc_graph import (
+    load_blocked_types, load_hlc_cells,
+    _apply_secondary_blocklist, HLC_RECLAMATION_THRESHOLD,
+    DemSampler, _apply_elevation_filter, MIN_ELEVATION_M,
+    DEFAULT_TERRAIN_DIR,
+)
 from src.compartment_model_network_builder.graph_builder import MetapopulationGraphBuilder
 from src.compartment_model_network_builder.hdf5_export import export_hdf5
 from src.compartment_model_network_builder.node_sources import NodeSet
@@ -46,14 +52,15 @@ from src.compartment_model_network_builder.world_reader import load_world_data
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger(__name__)
 
-WORLD_H5           = "../../MAY2/june_zero/world_state_medieval.h5"
+WORLD_H5           = "../../MAY2/MAY/world_state_medieval.h5"
 OUTPUT_H5          = "combined_graph.h5"
 SEED               = 42
 MAX_VENUE_DIST_M   = 100.0
 MAX_SCATTER_DIST_M = 500.0
 
-DEFAULT_DB_GLOB   = "data/*.geodatabase"
-DEFAULT_TYPES_CSV = "data/unique_types/allowed_types.csv"
+DEFAULT_DB_GLOB     = "data/*.geodatabase"
+DEFAULT_BLOCKED_CSV = "data/unique_types/blocked_dominant_types.csv"
+_DEFAULT_TERRAIN_DIR = DEFAULT_TERRAIN_DIR
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -155,8 +162,9 @@ def _connect_hull_venues_to_hlc(
 def build(
     world_h5: str,
     db_path: str,
-    allowed_types_csv: str,
+    blocked_csv: str,
     output_h5: str,
+    terrain_dir: str = _DEFAULT_TERRAIN_DIR,
     max_venue_dist_m: float = MAX_VENUE_DIST_M,
     max_scatter_dist_m: float = MAX_SCATTER_DIST_M,
     seed: int = SEED,
@@ -164,10 +172,15 @@ def build(
     rng = np.random.default_rng(seed)
 
     # ── 1. HLC cells ─────────────────────────────────────────────────────────
-    log.info("Loading allowed types from %s ...", allowed_types_csv)
-    allowed_types = load_allowed_types(allowed_types_csv)
+    log.info("Loading blocked types from %s ...", blocked_csv)
+    blocked_types = load_blocked_types(blocked_csv)
     log.info("Loading HLC cells from %s ...", db_path)
-    all_cells = load_hlc_cells(db_path, allowed_types)
+    all_cells = load_hlc_cells(db_path, blocked_types)
+    log.info("  %d cells after dominant-type filter", len(all_cells))
+    all_cells = _apply_secondary_blocklist(all_cells, blocked_types, HLC_RECLAMATION_THRESHOLD)
+    log.info("Indexing DEM tiles from %s ...", terrain_dir)
+    dem = DemSampler(terrain_dir)
+    all_cells = _apply_elevation_filter(all_cells, dem, MIN_ELEVATION_M)
     log.info("  %d HLC cells (pre-deletion)", len(all_cells))
 
     grid_index: dict[tuple[int, int], int] = {
@@ -335,21 +348,23 @@ def _default_db_path() -> str:
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--world',            default=WORLD_H5,           help='Input world HDF5')
-    parser.add_argument('--db',               default=None,               help='Path to .geodatabase')
-    parser.add_argument('--types',            default=DEFAULT_TYPES_CSV,  help='Allowed types CSV')
-    parser.add_argument('--out',              default=OUTPUT_H5,          help='Output HDF5')
-    parser.add_argument('--max-venue-dist',   default=MAX_VENUE_DIST_M,   type=float,
+    parser.add_argument('--world',            default=WORLD_H5,             help='Input world HDF5')
+    parser.add_argument('--db',               default=None,                 help='Path to .geodatabase')
+    parser.add_argument('--blocked',          default=DEFAULT_BLOCKED_CSV,  help='Blocked types CSV')
+    parser.add_argument('--terrain',          default=_DEFAULT_TERRAIN_DIR, help='OS Terrain 50 tile directory')
+    parser.add_argument('--out',              default=OUTPUT_H5,            help='Output HDF5')
+    parser.add_argument('--max-venue-dist',   default=MAX_VENUE_DIST_M,    type=float,
                         help='Max venue-venue Delaunay edge distance (m)')
-    parser.add_argument('--max-scatter-dist', default=MAX_SCATTER_DIST_M, type=float,
+    parser.add_argument('--max-scatter-dist', default=MAX_SCATTER_DIST_M,  type=float,
                         help='Max edge-venue to HLC edge distance (m)')
-    parser.add_argument('--seed',             default=SEED,               type=int)
+    parser.add_argument('--seed',             default=SEED,                type=int)
     args = parser.parse_args()
     build(
         args.world,
         args.db or _default_db_path(),
-        args.types,
+        args.blocked,
         args.out,
+        terrain_dir=args.terrain,
         max_venue_dist_m=args.max_venue_dist,
         max_scatter_dist_m=args.max_scatter_dist,
         seed=args.seed,
