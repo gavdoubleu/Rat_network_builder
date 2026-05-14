@@ -34,22 +34,23 @@ class GraphCanvas:
         self._prev_rect_key: tuple | None = None
 
         vispy.use('pyqt5')
+        e = map_utm_extent
+        utm_w = e['east']  - e['west']
+        utm_h = e['north'] - e['south']
+        canvas_h = 960
+        canvas_w = round(canvas_h * utm_w / utm_h)
+
         self._canvas = vispy.scene.SceneCanvas(
             title='Rat Network Visualiser',
             keys='interactive',
             bgcolor='#1a1a2a',
-            size=(1280, 960),
+            size=(canvas_w, canvas_h),
             show=False,
         )
         self._view = self._canvas.central_widget.add_view()
-        self._view.camera = vispy.scene.PanZoomCamera(aspect=1)
-
-        e = map_utm_extent
-        self._view.camera.set_range(
-            x=(e['west'],  e['east']),
-            y=(e['south'], e['north']),
-            margin=0.02,
-        )
+        # No aspect constraint — the resize handler maintains equal m/px manually
+        # via a cover fit, so the map always fills the full canvas without distortion.
+        self._view.camera = vispy.scene.PanZoomCamera()
 
         self._build_terrain(map_img, map_utm_extent)
         self._build_heatmap(heatmap_rgba, map_utm_extent)
@@ -57,11 +58,12 @@ class GraphCanvas:
         self._build_edges()
         self._build_tooltip()
 
-        # Primary event: fires when user zooms/pans
         self._view.camera.events.transform_change.connect(self._on_camera_change_event)
-        # Fallback: update LOD on every draw in case transform_change misfires
         self._canvas.events.draw.connect(self._on_draw_check)
         self._canvas.events.mouse_press.connect(self._on_mouse_press)
+        self._canvas.events.resize.connect(self._on_resize)
+
+        self._cover_fit()
 
     # ------------------------------------------------------------------
     # Visual construction
@@ -143,6 +145,30 @@ class GraphCanvas:
             self._graph, self._tooltip_text,
             pixel_threshold=cfg.get('pixel_threshold', 20.0),
         )
+
+    # ------------------------------------------------------------------
+    # Camera fit helpers
+    # ------------------------------------------------------------------
+
+    def _cover_fit(self) -> None:
+        """Fill the canvas with the map using equal x/y scale (cover fit).
+
+        Picks the scale that fills the tighter canvas dimension.  On a
+        landscape screen this fills the full width; on portrait, the full
+        height.  The centre of the UTM extent is always the view centre.
+        """
+        e = self._utm_ext
+        cw, ch = self._canvas.size
+        if cw == 0 or ch == 0:
+            return
+        utm_w = e['east']  - e['west']
+        utm_h = e['north'] - e['south']
+        cx = (e['east']  + e['west'])  / 2
+        cy = (e['north'] + e['south']) / 2
+        scale = min(utm_w / cw, utm_h / ch)  # m/px — fills the tighter dimension
+        hw = cw * scale / 2
+        hh = ch * scale / 2
+        self._view.camera.rect = (cx - hw, cy - hh, cw * scale, ch * scale)
 
     # ------------------------------------------------------------------
     # Viewport helpers
@@ -266,6 +292,26 @@ class GraphCanvas:
 
     def _on_camera_change_event(self, _event) -> None:
         self._prev_rect_key = self._rect_key()
+        self._do_lod_update()
+        self._canvas.update()
+
+    def _on_resize(self, event) -> None:
+        """Re-apply cover fit on window resize so nodes fill the full canvas."""
+        cw, ch = event.size
+        if cw == 0 or ch == 0:
+            return
+        rect = self._view.camera.rect
+        if rect.width == 0 or rect.height == 0:
+            self._cover_fit()
+            return
+        cx = rect.left + rect.width / 2
+        cy = rect.bottom + rect.height / 2
+        # Preserve current zoom level (m/px), expand the visible area to fill
+        # the new canvas.  min() picks the tighter axis so both fill completely.
+        scale = min(rect.width / cw, rect.height / ch)
+        hw = cw * scale / 2
+        hh = ch * scale / 2
+        self._view.camera.rect = (cx - hw, cy - hh, cw * scale, ch * scale)
         self._do_lod_update()
         self._canvas.update()
 
